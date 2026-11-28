@@ -52,3 +52,23 @@ def test_existing_env_is_never_overwritten(tmp_path, monkeypatch):
     monkeypatch.setattr(bootstrap, "ENV", env)
     bootstrap.make_env(model=None, gpu=False, max_tasks=None)
     assert env.read_text(encoding="utf-8") == "POSTGRES_PASSWORD=mine\n"
+
+
+def test_dev_env_shifts_every_port_and_never_backs_up(tmp_path, monkeypatch):
+    example = tmp_path / ".env.example"
+    example.write_text(
+        "POSTGRES_PASSWORD=change_me\nPOSTGRES_PORT=5432\nWEB_PORT=8090\nBACKUP_HOUR=2\n"
+        "PIPELINE_SCHEDULE=0 6 3 * *\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(bootstrap, "ENV_EXAMPLE", example)
+    monkeypatch.setattr(bootstrap, "ENV", tmp_path / ".env.dev")
+    bootstrap.make_env(model=None, gpu=False, max_tasks=None, dev=True)
+    values = dict(
+        line.split("=", 1)
+        for line in (tmp_path / ".env.dev").read_text(encoding="utf-8").splitlines()
+        if "=" in line and not line.startswith("#")
+    )
+    assert values["POSTGRES_PORT"] == "15432" and values["WEB_PORT"] == "18090"
+    assert values["BACKUP_HOUR"] == "off" and values["PIPELINE_SCHEDULE"] == ""
+    assert values["STAGE"] == "dev" and values["POSTGRES_PASSWORD"] != "change_me"

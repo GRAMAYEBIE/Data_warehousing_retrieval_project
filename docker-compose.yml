@@ -111,6 +111,7 @@ services:
       FORECASTER_PASSWORD: ${FORECASTER_PASSWORD}
       MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD}
       STREAMER_PASSWORD: ${STREAMER_PASSWORD}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD}
     command:
       - postgres
       - -c
@@ -599,6 +600,22 @@ services:
     mem_limit: 2g
     restart: "no"
 
+  # Live pace: the latest month at the real rate, from the same day and time of the month as
+  # now (the TLC publishes no live feed: a simulated live stream, labelled as such).
+  stream-live:
+    image: nyc-taxi-stream:local
+    profiles: [stream-live]
+    command: ["produce", "--month", "${STREAM_LIVE_MONTH:-2026-09}", "--speed", "1", "--from-now"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes:
+      - stream_cache:/cache
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 2g
+    restart: "no"
+
   # Topic offsets and the consumer group's lag for Prometheus (alert KafkaConsumerLag).
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.8.0
@@ -794,6 +811,33 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"  # administrators, on the server only
     mem_limit: 256m
     depends_on: [prometheus, loki, tempo]
+    restart: unless-stopped
+
+  # Nightly backup of what cannot be rebuilt, restored at once to check it (infra/backup).
+  backup:
+    image: nyc-taxi-backup:local
+    build: ./infra/backup
+    profiles: [core]
+    environment:
+      PGHOST: postgres
+      PGUSER: backup
+      PGPASSWORD: ${BACKUP_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-backups}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      OFFSITE_S3_ENDPOINT_URL: ${OFFSITE_S3_ENDPOINT_URL:-}
+      OFFSITE_S3_ACCESS_KEY: ${OFFSITE_S3_ACCESS_KEY:-}
+      OFFSITE_S3_SECRET_KEY: ${OFFSITE_S3_SECRET_KEY:-}
+      OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    mem_limit: 512m
     restart: unless-stopped
 
 volumes:

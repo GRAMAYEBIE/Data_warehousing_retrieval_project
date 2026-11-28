@@ -68,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     produce.add_argument("--speed", type=float, default=4320.0,
                          help="simulated seconds per second (0: as fast as possible)")  # fmt: skip
     produce.add_argument("--limit", type=int, help="stop after this many trips")
+    produce.add_argument(
+        "--from-now", action="store_true", help="start at this moment of the month (live pace)"
+    )
     commands.add_parser("consume", help="Kafka -> stream.yellow_trips")
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -80,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
 
         path = fetch(args.month, Path(os.environ.get("STREAM_CACHE", "/cache")))
         log.info("replaying %s at %.0fx", path.name, args.speed)
-        replay(producer(), args.month, path, args.speed, args.limit)
+        replay(producer(), args.month, path, args.speed, args.limit, args.from_now)
     elif args.command == "consume":
         import psycopg
         from confluent_kafka import Consumer

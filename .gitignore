@@ -1,5 +1,7 @@
 # Secrets
 .env
+.env.*
+!.env.example
 *.pem
 
 # Python
@@ -33,3 +35,6 @@ data/*
 Thumbs.db
 .vscode/
 .idea/
+
+# Backups pulled from the server (make backup-pull): never in the repository
+backups/

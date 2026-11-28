@@ -31,6 +31,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV, ENV_EXAMPLE = ROOT / ".env", ROOT / ".env.example"
+# Development copy (--dev): its own Compose project, volumes and .env.dev, ports shifted by
+# DEV_PORT_SHIFT, so it runs next to production on one machine (README, "Environments").
+DEV_PROJECT, DEV_PORT_SHIFT = "nyc-taxi-dev", 10000
+PROJECT_ARGS: list[str] = []  # extra `docker compose` options for the development copy
 DAG = "monthly_yellow_pipeline"
 PROFILES = {
     "core": ["core"],
@@ -46,7 +50,7 @@ def say(message: str) -> None:
 
 
 def compose(group: str, *args: str, capture: bool = False, check: bool = True) -> str:
-    cmd = ["docker", "compose"]
+    cmd = ["docker", "compose", *PROJECT_ARGS]
     for profile in PROFILES[group]:
         cmd += ["--profile", profile]
     cmd += list(args)
@@ -66,9 +70,9 @@ def fernet_key() -> str:
     return base64.urlsafe_b64encode(os.urandom(32)).decode()
 
 
-def make_env(model: str | None, gpu: bool, max_tasks: int | None) -> None:
+def make_env(model: str | None, gpu: bool, max_tasks: int | None, dev: bool = False) -> None:
     if ENV.exists():
-        say(".env already exists: kept as it is (delete it to generate a new one)")
+        say(f"{ENV.name} already exists: kept as it is (delete it to generate a new one)")
         return
     lines = []
     for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
@@ -84,6 +88,10 @@ def make_env(model: str | None, gpu: bool, max_tasks: int | None) -> None:
                 value = str(max_tasks)
             elif key == "PIPELINE_SCHEDULE":
                 value = ""  # manual runs while the history is loaded; set the cron after
+            elif dev and key.endswith("_PORT") and value.isdigit():
+                value = str(int(value) + DEV_PORT_SHIFT)
+            elif dev and key == "BACKUP_HOUR":
+                value = "off"  # development data is disposable: no nightly backup
             line = f"{key}={value}"
         lines.append(line)
     if gpu:
@@ -93,8 +101,11 @@ def make_env(model: str | None, gpu: bool, max_tasks: int | None) -> None:
             "# GPU host: Ollama gets the NVIDIA GPU (docker-compose.gpu.yml)",
             f"COMPOSE_FILE=docker-compose.yml{separator}docker-compose.gpu.yml",
         ]
+    if dev:
+        lines += ["", "# Development copy (bootstrap --dev): never scheduled, never backed up",
+                  "STAGE=dev"]  # fmt: skip
     ENV.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    say(".env created with random secrets (it is git-ignored; keep it private)")
+    say(f"{ENV.name} created with random secrets (it is git-ignored; keep it private)")
 
 
 def env_value(key: str) -> str:
@@ -229,9 +240,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-active-tasks", type=int, help="parallel Airflow tasks (new .env)")
     parser.add_argument("--run-timeout-h", type=float, default=8, help="limit per monthly run")
     parser.add_argument("--low-memory", action="store_true", help="stop each step's services")
+    parser.add_argument(
+        "--dev", action="store_true", help="development copy: .env.dev, ports +10000"
+    )
     args = parser.parse_args(argv)
 
-    make_env(args.model, args.gpu, args.max_active_tasks)
+    if args.dev:
+        global ENV
+        ENV = ROOT / ".env.dev"
+        PROJECT_ARGS[:] = ["-p", DEV_PROJECT, "--env-file", str(ENV)]
+    make_env(args.model, args.gpu, args.max_active_tasks, dev=args.dev)
     if args.step == "env":
         return 0
     if args.step in ("core", "all"):

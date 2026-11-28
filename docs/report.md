@@ -241,7 +241,7 @@ fails or when dbt tests fail.
 Five operational signals are written for every run: freshness, volume against the previous
 month (more than 50 % blocks publication), rejected-row rate, late-data rate and dbt test
 pass rate. They feed Dashboard 5 and Prometheus; Grafana shows the pipeline, the data age
-and quality, and 15 alert rules cover stale data, low valid-trip rate, a vendor's data,
+and quality, and 17 alert rules cover stale data, low valid-trip rate, a vendor's data, backups,
 failed runs, the assistant, a drifting forecast and a lagging Kafka consumer.
 
 ## 8. Semantic layer and governed metrics (Q6)
@@ -483,7 +483,8 @@ recorded trip is no longer checked (February had been, with an empty result).
 
 **Streaming.** A Kafka stream replays the current month trip by trip before its official
 file: a versioned contract sends malformed messages to a dead-letter topic (74 in June);
-each trip is written once, provisional, never governed; consumer lag is alerted.
+each trip is written once, provisional, never governed. In a burst test, trips arrived at
+115,000 per second while PostgreSQL wrote a steady 58,000: Kafka held the 745,000 waiting.
 
 ## 16. Results, limits and next steps
 
@@ -497,9 +498,8 @@ one machine, without backups.
 
 Building it also showed that a green test suite is not enough: the calendar gap of
 section 15 passed every test and was found by the forecast check, a control on outcomes,
-not on structure. Next steps: weather and event data for the forecast, the stream fed by a
-live source instead of a replay, and a managed database and object store, with backups,
-for several users.
+not on structure. Added since: nightly checked backups and a development copy. Next: weather
+data for the forecast, a real live feed, a managed database for several users.
 
 ## References
 
@@ -511,8 +511,8 @@ for several users.
    https://github.com/minio/minio
 4. It's FOSS, *MinIO moves away from open source*,
    https://itsfoss.com/news/minio-moves-away-from-open-source/
-5. dbt Labs, *dbt Semantic Layer and MetricFlow*, https://docs.getdbt.com/docs/build/about-metricflow
+5. dbt Labs, *MetricFlow*, https://docs.getdbt.com/docs/build/about-metricflow
 6. Apache Software Foundation, *Apache Airflow 3* and *Apache Superset* documentation,
    https://airflow.apache.org, https://superset.apache.org
-7. Astronomer, *Cosmos: run dbt projects in Airflow*, https://astronomer.github.io/astronomer-cosmos/
+7. Astronomer, *Cosmos*, https://astronomer.github.io/astronomer-cosmos/
 8. Ollama, *qwen2.5 model library*, https://ollama.com/library/qwen2.5

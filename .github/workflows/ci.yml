@@ -46,6 +46,9 @@ jobs:
             dir: services/stream
             requirements: services/stream/requirements.txt
             install_package: true
+          - name: backup
+            dir: infra/backup
+            requirements: ingestion/requirements.txt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

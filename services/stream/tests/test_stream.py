@@ -83,3 +83,13 @@ def test_a_batch_is_split_into_rows_and_rejects_without_stopping():
     assert len(rows) == 1 and rows[0][-2:] == (2, 40)  # the Kafka position is kept
     assert rows[0][0] == date(2025, 6, 1) and rows[0][1] == 1
     assert rejects[0][1:3] == (1, 7) and rejects[0][3].startswith("not JSON")
+
+
+def test_live_pace_starts_at_the_same_moment_of_the_replayed_month():
+    from stream.producer import same_moment
+
+    assert same_moment("2026-09", datetime(2026, 11, 28, 14, 5, 9)) == datetime(
+        2026, 9, 28, 14, 5, 9
+    )
+    # 31 November does not exist: the last day of the replayed month
+    assert same_moment("2026-02", datetime(2026, 3, 31, 8, 0, 0)).day == 28

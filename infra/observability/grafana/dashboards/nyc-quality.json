@@ -536,6 +536,85 @@
     "w": 12,
     "h": 8
    }
+  },
+  {
+   "type": "table",
+   "title": "Data quality by vendor (last six months)",
+   "description": "Alert VendorQualityDrop: a vendor's invalid share above 10 %, or 3 points above its median of the six months before.",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "warehouse"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "warehouse"
+     },
+     "rawSql": "SELECT to_char(source_month, 'YYYY-MM') AS month, vendor_name AS vendor, trips,\n               round(100.0 * invalid_trips / trips, 2) AS invalid_pct,\n               round(100.0 * duplicate_trips / trips, 2) AS duplicate_pct,\n               round(100.0 * negative_amount_trips / trips, 2) AS negative_amount_pct\n        FROM analytics.vendor_quality\n        WHERE trips >= 20000 AND source_month >=\n              (SELECT max(source_month) FROM analytics.vendor_quality) - interval '5 months'\n        ORDER BY source_month DESC, invalid_pct DESC",
+     "format": "table",
+     "refId": "A",
+     "editorMode": "code",
+     "rawQuery": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "cellOptions": {
+       "type": "auto"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "invalid_pct"
+      },
+      "properties": [
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "value": null,
+           "color": "green"
+          },
+          {
+           "value": 3,
+           "color": "#EAB839"
+          },
+          {
+           "value": 10,
+           "color": "red"
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   },
+   "id": 8,
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 24,
+    "h": 8
+   }
   }
  ],
  "templating": {

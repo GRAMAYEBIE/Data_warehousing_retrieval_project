@@ -111,6 +111,22 @@ nyc_ai_audit:
     - answers_24h: {usage: GAUGE, description: Answers in the last 24 hours}
     - median_seconds_24h: {usage: GAUGE, description: Median answer time in the last 24 hours}
 
+# Nightly backups (infra/backup): age of the latest copy that was restored and checked, and
+# whether the latest run failed (alerts BackupMissing, BackupFailed). No row yet: no metric.
+nyc_backup:
+  query: |
+    SELECT extract(epoch FROM now() - max(finished_at)
+                   FILTER (WHERE status = 'ok' AND verified)) / 3600 AS hours_since_verified,
+           (SELECT (status = 'failed')::int FROM ops.backup_runs ORDER BY run_id DESC LIMIT 1)
+               AS last_failed,
+           (SELECT size_bytes FROM ops.backup_runs WHERE status = 'ok'
+            ORDER BY run_id DESC LIMIT 1) AS last_size_bytes
+    FROM ops.backup_runs HAVING count(*) > 0
+  metrics:
+    - hours_since_verified: {usage: GAUGE, description: Hours since the latest checked backup}
+    - last_failed: {usage: GAUGE, description: 1 when the latest backup run failed}
+    - last_size_bytes: {usage: GAUGE, description: Size of the latest backup}
+
 # Each vendor's share of invalid trips in the latest published month, against its own median
 # of the six months before. flagged = 1 (alert VendorQualityDrop) when the share is above
 # 10 %, or more than 3 points above that median (at least 3 months of history). On the 22

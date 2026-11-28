@@ -327,6 +327,15 @@ def pipeline() -> Board:
         WHERE run_id IN (SELECT run_id FROM last_run) AND status <> 'pass'
         ORDER BY status, unique_id"""),
                 description="Empty when every test passed."), 12, 8)  # fmt: skip
+    b.add(table("dbt tests per run (last 20 runs)", sql("""
+        SELECT run_id, min(recorded_at) AS recorded, count(*) AS tests,
+               count(*) FILTER (WHERE status = 'pass') AS passed,
+               count(*) FILTER (WHERE status IN ('fail', 'error')) AS failed,
+               count(*) FILTER (WHERE status = 'warn') AS warned,
+               round(100.0 * count(*) FILTER (WHERE status = 'pass') / count(*), 1) AS pass_pct
+        FROM ops.dbt_test_results GROUP BY run_id ORDER BY min(recorded_at) DESC LIMIT 20"""),
+                description="Every orchestrated run, latest first: a failing or erroring test "
+                            "blocks the publication."), 24, 8)  # fmt: skip
     b.add(table("Ingestion batches", sql("""
         SELECT dataset, to_char(source_month, 'YYYY-MM') AS month, status, row_count_file,
                row_count_bronze, round(file_size_bytes / 1048576.0, 1) AS mb,
@@ -380,6 +389,19 @@ def quality() -> Board:
     b.add(series("Rows: file versus silver", [
         prom("nyc_quality_month_file_rows", "file {{source_month}}"),
         prom("nyc_quality_month_silver_rows", "silver {{source_month}}", ref="B")]), 12, 8)
+    b.add(table("Data quality by vendor (last six months)", sql("""
+        SELECT to_char(source_month, 'YYYY-MM') AS month, vendor_name AS vendor, trips,
+               round(100.0 * invalid_trips / trips, 2) AS invalid_pct,
+               round(100.0 * duplicate_trips / trips, 2) AS duplicate_pct,
+               round(100.0 * negative_amount_trips / trips, 2) AS negative_amount_pct
+        FROM analytics.vendor_quality
+        WHERE trips >= 20000 AND source_month >=
+              (SELECT max(source_month) FROM analytics.vendor_quality) - interval '5 months'
+        ORDER BY source_month DESC, invalid_pct DESC"""),
+                description="Alert VendorQualityDrop: a vendor's invalid share above 10 %, or "
+                            "3 points above its median of the six months before.",
+                overrides=[colored("invalid_pct", thresholds((None, GREEN), (3, YELLOW),
+                                                             (10, RED)))]), 24, 8)  # fmt: skip
     return b
 
 

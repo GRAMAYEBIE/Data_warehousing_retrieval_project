@@ -4,14 +4,19 @@ The TLC publishes a month about two months later; a stream lets the platform see
 as it happens. Here the monthly file stands in for the trips' live feed: each trip is sent
 when the simulated clock reaches its pickup time. With --speed 4320, a day passes in 20
 seconds and the month in about ten minutes; --speed 0 sends as fast as possible.
+
+Live pace (--speed 1 --from-now): the TLC publishes no live feed, so the latest month is
+played at the real rate, starting at the same day and time of the month as now: a stream of
+trips arriving as they would today, labelled as simulated.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import pyarrow as pa
@@ -51,13 +56,31 @@ def ordered_rows(path: Path):
             yield row.pop("_row"), row
 
 
-def replay(producer, month: str, path: Path, speed: float, limit: int | None = None) -> int:
-    """Send the trips of `month`; returns how many were sent."""
+def same_moment(month: str, now: datetime) -> datetime:
+    """The moment of `month` at the same day (capped at its last day) and time as `now`."""
+    first = datetime.fromisoformat(f"{month}-01T00:00:00")
+    following = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    day = min(now.day, (following - timedelta(days=1)).day)
+    return first.replace(day=day, hour=now.hour, minute=now.minute, second=now.second)
+
+
+def replay(
+    producer, month: str, path: Path, speed: float, limit: int | None = None,
+    from_now: bool = False,
+) -> int:  # fmt: skip
+    """Send the trips of `month`; returns how many were sent. `from_now`: start at the same
+    moment of the month as now (live pace with speed 1)."""
     start_sim = datetime.fromisoformat(f"{month}-01T00:00:00")
+    if from_now:
+        # trips are in New York local time
+        start_sim = same_moment(month, datetime.now(ZoneInfo("America/New_York")))
+        log.info("live pace: starting at %s of the replayed month", start_sim)
     start_wall = time.monotonic()
     sent, last_log = 0, start_wall
     for row_number, row in ordered_rows(path):
         pickup = row.get("tpep_pickup_datetime")
+        if from_now and isinstance(pickup, datetime) and pickup < start_sim:
+            continue  # already "past" at this moment of the month
         if speed > 0 and isinstance(pickup, datetime) and pickup > start_sim:
             due = start_wall + (pickup - start_sim).total_seconds() / speed
             while (wait := due - time.monotonic()) > 0:  # deliveries are served meanwhile

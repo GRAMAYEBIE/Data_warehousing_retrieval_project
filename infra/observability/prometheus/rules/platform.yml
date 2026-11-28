@@ -94,6 +94,22 @@ groups:
           summary: "{{ $labels.job }} is not answering (layer {{ $labels.layer }})."
           action: "Is its profile started? docker compose ps"
 
+  - name: backups
+    rules:
+      - alert: BackupMissing
+        expr: nyc_backup_hours_since_verified > 36
+        for: 10m
+        labels: {severity: critical, layer: ops}
+        annotations:
+          summary: "No checked backup for {{ $value | printf \"%.0f\" }} hours (one is expected every night)."
+          action: "docker compose logs backup; run one now with make backup. ops.backup_runs has the history."
+      - alert: BackupFailed
+        expr: nyc_backup_last_failed == 1
+        labels: {severity: warning, layer: ops}
+        annotations:
+          summary: "The latest backup failed: the copy or its restore check did not succeed."
+          action: "ops.backup_runs.error says why; fix it and run make backup."
+
   - name: forecast_and_stream
     rules:
       - alert: ForecastDrift

@@ -23,7 +23,7 @@ the exam questions one by one and points back here for the details.
 | 3 | Airflow orchestration, publication gate, operational signals | **Built and verified** (successful run, failure and recovery, safe re-run) |
 | 4 | Semantic layer, Superset, six dashboards | **Built and verified**: semantic layer, metric parity 40/40 on three surfaces (MetricFlow, published SQL, Superset), 10 certified datasets, 6 dashboards (57 charts, each verified to return data) |
 | 5 | AI assistant: API, web interface, evaluation pack | **Built and verified**: governed planner, validator, approved templates, number checks (86 API tests); conversational answers streamed from a local model (`qwen2.5:7b`); React interface (Overview, Forecast, Shift planner, Ask, Report builder), voice input; evaluation pack |
-| 6 | Observability: metrics, logs, traces, alerts (Prometheus, Loki, Tempo, Grafana) | **Built and verified**: 12 services, 6 dashboards and 15 alert rules as code; a question gives a trace and a log line with the same trace id |
+| 6 | Observability: metrics, logs, traces, alerts (Prometheus, Loki, Tempo, Grafana) | **Built and verified**: 12 services, 6 dashboards and 17 alert rules as code; a question gives a trace and a log line with the same trace id |
 | 7 | MLflow and demand forecasting (needs six months) | **Built and verified**: trips and revenue per zone and hour; a seasonal baseline, an adjusted baseline and LightGBM compete on rolling backtests; every month is checked against what happened, drift is flagged and the next training reacts to it ([section 12](#demand-forecast-wave-7-profile-ml)) |
 | 8 | Kafka: provisional stream of the current month | **Built and verified**: June 2025 replayed through Kafka (4,322,960 trips, 74 rejected by the contract), watched live against its forecast ([section 12](#streaming-wave-8-profile-stream)) |
 
@@ -903,7 +903,7 @@ docker compose --profile core --profile observability up -d   # Grafana on http:
 | Metrics | Prometheus + exporters | host (node-exporter), every container (cAdvisor), PostgreSQL and the **pipeline state read from the ops tables** (postgres-exporter custom queries: last run, data age, months published, dbt failures, signals, valid-trip rate, unexplained rows, ingestion batches, AI audit), Airflow and Superset (StatsD), Redis, the assistant (`/metrics`: answers, step durations, model tokens, guardrails) |
 | Logs | Loki + Grafana Alloy | every container, labelled by Compose service; the assistant writes one line per answer with its trace id |
 | Traces | Tempo (OpenTelemetry) | one trace per question: HTTP request, guards, plan, validate, execute (SQL), narrate; span metrics and service graph |
-| Alerts | Prometheus rules + Alertmanager | 15 rules as code: stale data, valid-trip rate below 85 %, a vendor's unusual invalid share, unexplained rows, failed run, failed dbt tests, slow or unavailable model, narratives replaced, memory and swap pressure, container restarts, component down, forecast drift, Kafka consumer lag |
+| Alerts | Prometheus rules + Alertmanager | 17 rules as code: stale data, valid-trip rate below 85 %, a vendor's unusual invalid share, a missing or failed backup, unexplained rows, failed run, failed dbt tests, slow or unavailable model, narratives replaced, memory and swap pressure, container restarts, component down, forecast drift, Kafka consumer lag |
 
 Grafana opens on **"0. Platform overview: where is the problem?"**: one status per layer in
 the order the data flows (source, transformation and quality, BI and AI, host); each tile
@@ -1111,6 +1111,31 @@ Change from the original plan: no Schema Registry. With one producer and one con
 contract is a versioned JSON schema checked in code, with a dead-letter topic; Avro with a
 registry is the step for several independent producers.
 
+**Live pace** (profile `stream-live`): the TLC publishes no live feed, so the latest month
+is played at the real rate (`--speed 1 --from-now`), starting at the same day and time of
+the month as now in New York: trips arrive as they would today. It is a simulated live
+stream and is labelled so; a real feed would replace only the producer.
+
+```bash
+docker compose --profile core --profile stream --profile stream-live up -d stream-live
+```
+
+**Why Kafka sits in front of the database: the burst test** (`services/stream/burst_test.py`,
+`docs/evidence/stream/burst_test.md`). 1,500,000 trips sent as fast as possible while the
+consumer kept running, measured every 2 seconds:
+
+| Measure | Value |
+|---|---|
+| Highest arrival rate in Kafka | 115,441 trips/s |
+| Highest write rate in PostgreSQL | 57,811 rows/s, steady |
+| Highest lag, held by Kafka | 745,000 trips |
+| Back to zero | 13 s after the burst ended (54 s in all) |
+
+The producer ran twice as fast as the database writes; the database never saw more than
+its own pace (batches of 5,000 rows in one transaction), and Kafka held the difference
+until it was written. Without Kafka, the burst would hit PostgreSQL directly, or be lost
+when the writer cannot keep up.
+
 ### Machine learning: the data is heavily imbalanced, so the method must be careful
 
 Measured on the loaded months, the data is skewed in every direction that matters for ML:
@@ -1236,6 +1261,73 @@ exit with code 0 when done; they are not meant to stay running. Health checks on
 long-running service, named persistent volumes, `depends_on: condition: service_healthy`.
 
 ---
+
+### Environments: development and production
+
+Production is the lab machine (project `nyc-taxi-insight-hub`, `.env`). Development is a
+separate copy of the whole platform, on the laptop or next to production: its own Compose
+project, volumes, secrets and ports, so nothing done there touches the published data.
+
+```bash
+make dev-env                     # .env.dev: new secrets, every port +10000, no schedule, no backup
+python scripts/bootstrap.py all --dev --months 2025-01..2025-02   # two months are enough
+make up STAGE=dev                # any target works on the copy with STAGE=dev
+```
+
+| | Development | Production |
+|---|---|---|
+| Compose project, volumes | `nyc-taxi-dev` | `nyc-taxi-insight-hub` |
+| Settings | `.env.dev` (`STAGE=dev`) | `.env` |
+| Ports | +10000 (web 18090, API 18000, Grafana 13000) | as documented |
+| Data | a few months, disposable | 22 months, published |
+| Monthly schedule, nightly backup | off | on |
+| Code | any branch | `main` only |
+
+Workflow: work on a branch, open a pull request; CI runs every check on it; merge into
+`main`; then `make deploy HOST=labmac SERVICES="api web"`. `scripts/deploy.sh` refuses to
+deploy anything but `main`, committed, pushed and green in CI, copies that tree (never the
+working copy), rebuilds and restarts the named services, and runs the assistant's
+evaluation pack when the API changed: one failing case fails the deployment.
+
+### Backups and recovery (service `backup`, profile `core`)
+
+The warehouse holds 102 GB, 98 % of it rebuildable: bronze, silver, gold and analytics come
+from the raw files through the monthly pipeline. A nightly full copy would be large, slow,
+and kept on the same disk. So the platform **backs up what cannot be rebuilt** and keeps
+the means to rebuild the rest:
+
+| What | How it comes back |
+|---|---|
+| `ops` (runs, signals, dbt results, AI audit log, ingestion manifest with checksums) and `ml` (forecasts, backtests, checks) | nightly backup |
+| `airflow_meta`, `superset_meta` (dashboards, users, roles), `mlflow_meta` | nightly backup |
+| bronze, silver, gold, analytics | rebuilt by the pipeline from the raw files (`backfill`, about 30 min per month) |
+| raw Parquet files | in the object store; the TLC source again, checked against the recorded SHA-256 |
+
+Every night at `BACKUP_HOUR`:30 UTC (`infra/backup/backup.py`, role `backup`: reads
+everything, writes nothing but its own log):
+
+1. `pg_dump` of the four sources above (about 9 MB compressed);
+2. **every copy is restored at once** into the scratch database `backup_check` and compared
+   with the source: same tables, and no row lost in the warehouse tables. A copy that was
+   never restored proves nothing;
+3. upload to the bucket `backups` of RustFS, and to an off-site S3 bucket when
+   `OFFSITE_S3_*` is set; 7 daily and 6 monthly copies kept;
+4. one row in `ops.backup_runs`; alerts `BackupMissing` (no checked copy for 36 h) and
+   `BackupFailed`.
+
+```bash
+make backup        # back up and check now
+make backup-pull   # the latest copy, off the server: backups/<stamp>/ (ignored by git)
+```
+
+**Restore** (a lost machine): start a fresh clone, then for each dump
+`pg_restore --clean --if-exists -d <database> <file>.dump` (as the admin user), then reload
+the months with the pipeline (`airflow dags trigger monthly_yellow_pipeline --conf
+'{"month": "YYYY-MM"}'`, in order). Metadata and history: minutes; the 22 months of the
+warehouse: about 11 hours, unattended.
+
+The object store runs on the same machine: the copy kept elsewhere is the one of
+`make backup-pull` or the off-site bucket.
 
 ## 14. Build plan (16 → 30 November)
 
