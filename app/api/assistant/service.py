@@ -214,7 +214,11 @@ class Assistant:
 
     # ------------------------------------------------------------------ answering
     def ask(
-        self, question: str, session_id: str | None = None, variant: str | None = None
+        self,
+        question: str,
+        session_id: str | None = None,
+        variant: str | None = None,
+        client: str = "",
     ) -> Answer:
         """One question = one trace (root span), one child span per step."""
         variant = variant or self.settings.prompt_variant
@@ -226,7 +230,7 @@ class Assistant:
             },
         ) as span:
             telemetry.start_usage()
-            answer = self._ask(question, session_id, variant, {})
+            answer = self._ask(question, session_id, variant, {}, client)
             span.set_attribute("assistant.session_id", answer.session_id)
             span.set_attribute("assistant.status", answer.status)
             span.set_attribute("assistant.narrative_check", answer.narrative_check)
@@ -240,7 +244,9 @@ class Assistant:
         )
         return answer
 
-    def _ask(self, question: str, session_id: str | None, variant: str, timings: dict) -> Answer:
+    def _ask(
+        self, question: str, session_id: str | None, variant: str, timings: dict, client: str = ""
+    ) -> Answer:
         start = time.monotonic()
         session = self.session(session_id) if session_id else self.new_session()
         session.turns += 1
@@ -249,6 +255,7 @@ class Assistant:
             "question": question,
             "prompt_variant": variant,
             "model": self.settings.model,
+            "client": client,
         }
 
         def finish(answer: Answer, **audit) -> Answer:

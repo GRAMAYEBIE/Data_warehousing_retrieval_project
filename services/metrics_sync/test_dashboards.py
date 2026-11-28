@@ -67,3 +67,28 @@ def test_weekly_charts_show_complete_weeks_only():
         assert "AS complete_week" in sql, name
     monthly = d.Chart("t", "trips_daily", "line", "q", ["trips"], "date_day", "P1M")
     assert d.week_cut(monthly) is None
+
+
+def test_people_get_a_known_role_and_service_accounts_are_protected(tmp_path):
+    import pytest
+
+    import superset_users as u
+
+    ok = tmp_path / "users.csv"
+    ok.write_text(
+        "username,first_name,last_name,email,role\njdoe,Jane,Doe,j@x.org,viewer\n"
+        "msmith,Max,Smith,m@x.org,analyst_manhattan\n",
+        encoding="utf-8",
+    )
+    people = u.read_people(ok)
+    assert [u.ROLES[p["role"]] for p in people] == [
+        ["Gamma", "NYC Viewer"],
+        ["Gamma", "NYC Viewer", "Analyst Manhattan"],
+    ]
+    for bad_row in ("x,X,Y,x@x.org,superuser", "admin,A,B,a@x.org,viewer", ",A,B,a@x.org,viewer"):
+        bad = tmp_path / "bad.csv"
+        bad.write_text(
+            "username,first_name,last_name,email,role\n" + bad_row + "\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError):
+            u.read_people(bad)

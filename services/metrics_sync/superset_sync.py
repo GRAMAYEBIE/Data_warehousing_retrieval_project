@@ -462,6 +462,21 @@ def ensure_rls(api: Superset, datasets: list[dict]) -> str:
     return f"role {role_id}, {len(table_ids)} datasets"
 
 
+# Roles of the people who read the dashboards (superset_users.py): "NYC Viewer" is given to
+# the six dashboards (DASHBOARD_RBAC), which opens them and their datasets and nothing else;
+# "Analyst Manhattan" adds the row-level rule above.
+VIEWER_ROLE = "NYC Viewer"
+
+
+def ensure_role(api: Superset, name: str) -> int:
+    found = api.find("security/roles", "name", name)
+    return (
+        found["id"]
+        if found
+        else api.call("POST", "/api/v1/security/roles/", json={"name": name})["id"]
+    )
+
+
 def ensure_ai_builder(api: Superset, password: str) -> str:
     """Service account of the AI assistant: role Alpha (creates charts and dashboards; cannot
     manage users, roles or database connections). Its drafts are published only after a

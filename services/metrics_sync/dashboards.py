@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 import psycopg
 
-from superset_sync import OWNER, Superset
+from superset_sync import OWNER, VIEWER_ROLE, Superset, ensure_role
 
 # --------------------------------------------------------------------------- chart model
 
@@ -1636,7 +1636,9 @@ def native_filters(dataset_ids: dict[str, int], datasets: list[str]) -> list[dic
     return filters
 
 
-def build(api: Superset, spec: Dashboard, dataset_ids: dict[str, int]) -> int:
+def build(
+    api: Superset, spec: Dashboard, dataset_ids: dict[str, int], roles: list[int] | None = None
+) -> int:
     print(f"  {spec.title}")
     existing = api.find("dashboard", "slug", spec.slug)
     meta = {
@@ -1662,6 +1664,8 @@ def build(api: Superset, spec: Dashboard, dataset_ids: dict[str, int]) -> int:
         "certified_by": OWNER,
         "certification_details": "Approved published layer and governed metrics only",
     }
+    if roles:  # DASHBOARD_RBAC: the readers' roles open the dashboard and its datasets
+        base["roles"] = roles
     dashboard_id = (
         existing["id"] if existing else api.call("POST", "/api/v1/dashboard/", json=base)["id"]
     )
@@ -1716,7 +1720,8 @@ def main() -> int:
         if not found:
             raise SystemExit(f"dataset {name} missing: run superset_sync.py first")
         dataset_ids[name] = found["id"]
-    built = [build(api, spec, dataset_ids) for spec in DASHBOARDS]
+    roles = [ensure_role(api, VIEWER_ROLE), ensure_role(api, "Analyst Manhattan")]
+    built = [build(api, spec, dataset_ids, roles) for spec in DASHBOARDS]
     print(f"{len(built)} dashboards built: {built}")
     return 0
 

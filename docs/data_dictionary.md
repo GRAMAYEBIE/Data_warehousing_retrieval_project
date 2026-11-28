@@ -633,7 +633,8 @@ governed measure (`infra/postgres/init/09_stream.sql`).
 | `ingestion_manifest` | one row per ingestion attempt: status, row counts, checksum, schema version and hash, drift report, errors |
 | `pipeline_runs`, `pipeline_signals`, `publications` | Airflow runs, operational signals, batches published |
 | `dbt_test_results` | the result of every dbt test of every run |
-| `ai_audit_log` | every question to the assistant: plan, verdict, SQL, durations, trace id |
+| `ai_audit_log` | every question to the assistant: plan, verdict, SQL, durations, trace id, the client that asked |
+| `backup_runs` | one row per nightly backup: status, whether its restore was checked, location, size, files |
 
 ## Governed metrics
 

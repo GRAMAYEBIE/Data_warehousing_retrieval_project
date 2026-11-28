@@ -1289,6 +1289,30 @@ deploy anything but `main`, committed, pushed and green in CI, copies that tree 
 working copy), rebuilds and restarts the named services, and runs the assistant's
 evaluation pack when the API changed: one failing case fails the deployment.
 
+### Several users
+
+| Who | How they get in | What they can do |
+|---|---|---|
+| Managers and analysts | a Superset account each (`services/metrics_sync/superset_users.py`) | role `viewer`: the six dashboards and their data, read-only; `analyst_manhattan`: the same, Manhattan pickups only (row-level rule); `admin`: everything |
+| People and applications using the assistant's API | a token each (`API_TOKENS=name:token,...`) | every answer records the client that asked (`ops.ai_audit_log.client`); removing an entry revokes it |
+| The web interface | the token `API_TOKEN`, added by its server (nginx), never sent to the browser | recorded as client `web` |
+
+```bash
+# the list of people stays out of the repository (format: superset_users.example.csv)
+python services/metrics_sync/superset_users.py users.csv --passwords ~/superset_passwords.txt
+```
+
+A new account gets a random password, appended to a file only its owner can read, never
+printed. An account removed from the list is deactivated, not deleted, so its history
+stays; the service accounts (`admin`, `ai_builder`) are never touched. The role
+`NYC Viewer` is given to the six dashboards (Superset's dashboard RBAC): it opens them and
+their datasets, not SQL Lab, the databases or the user management. Checked with a
+demonstration account: it saw the six dashboards with their data, not the `[DRAFT]` ones,
+and was refused the user API (403).
+
+Still to do: one HTTPS entry point instead of the SSH tunnel (a reverse proxy, or the
+tailnet's HTTPS on the server), which changes the server's network settings.
+
 ### Backups and recovery (service `backup`, profile `core`)
 
 The warehouse holds 102 GB, 98 % of it rebuildable: bronze, silver, gold and analytics come

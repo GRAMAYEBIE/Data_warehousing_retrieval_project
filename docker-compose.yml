@@ -426,6 +426,7 @@ services:
       ASSISTANT_RAG: ${ASSISTANT_RAG:-true}
       LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-900}
       API_TOKEN: ${API_TOKEN}
+      API_TOKENS: ${API_TOKENS:-}
       SUPERSET_URL: http://superset:8088
       SUPERSET_AI_USER: ai_builder
       SUPERSET_AI_PASSWORD: ${SUPERSET_AI_PASSWORD}

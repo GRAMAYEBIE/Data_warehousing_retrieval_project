@@ -40,10 +40,12 @@ def test_public_env_example_holds_no_real_secret():
     replaces it with a random value (an edited value would ship the same password to
     every machine, and a non-Fernet key would stop Airflow)."""
     secret = ("PASSWORD", "SECRET", "_KEY", "TOKEN")
+    optional = {"API_TOKENS"}  # a list of named clients, empty until someone gets a token
     for line in bootstrap.ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
         key, sep, value = line.partition("=")
         if sep and not line.startswith("#") and any(s in key for s in secret):
-            assert value == "change_me", f"{key} must be change_me in .env.example"
+            allowed = {"change_me", ""} if key in optional else {"change_me"}
+            assert value in allowed, f"{key} must be change_me in .env.example"
 
 
 def test_existing_env_is_never_overwritten(tmp_path, monkeypatch):

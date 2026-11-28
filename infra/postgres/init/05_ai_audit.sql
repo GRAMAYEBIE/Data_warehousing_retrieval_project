@@ -28,6 +28,8 @@ ALTER TABLE ops.ai_audit_log ADD COLUMN IF NOT EXISTS step_ms jsonb;   -- {"plan
 ALTER TABLE ops.ai_audit_log ADD COLUMN IF NOT EXISTS trace_id text;   -- 32 hex characters
 -- Model usage per step: calls, tokens read now (cached ones not counted), tokens written.
 ALTER TABLE ops.ai_audit_log ADD COLUMN IF NOT EXISTS llm_usage jsonb;
+-- Who asked: the API client ("web" for the interface, one name per API_TOKENS entry).
+ALTER TABLE ops.ai_audit_log ADD COLUMN IF NOT EXISTS client text;
 CREATE INDEX IF NOT EXISTS ai_audit_log_session_idx ON ops.ai_audit_log (session_id, created_at);
 CREATE INDEX IF NOT EXISTS ai_audit_log_trace_idx ON ops.ai_audit_log (trace_id);
 COMMENT ON TABLE ops.ai_audit_log IS

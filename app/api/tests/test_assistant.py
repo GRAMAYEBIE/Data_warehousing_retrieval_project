@@ -1084,3 +1084,32 @@ def test_how_accurate_was_a_forecast_is_answered_from_the_checks():
     assert "missed by 11.7 % per borough and day, against 6.0 %" in answer.narrative
     assert "flagged as drift" in answer.narrative and "6.6 % too low" in answer.narrative
     assert answer.provenance.data_layer.startswith("ml (forecast against actual")
+
+
+# ------------------------------------------------------------------ named clients
+def test_each_client_has_its_own_token_and_is_named_in_the_audit(monkeypatch):
+    from fastapi import HTTPException
+
+    from assistant import main
+    from assistant.config import client_for, parse_clients
+
+    clients = parse_clients(
+        "web-token-123456", "alice:alice-token-1234567, ops-bot:bot-token-12345678"
+    )
+    assert [n for n, _ in clients] == ["web", "alice", "ops-bot"]
+    assert client_for("alice-token-1234567", clients) == "alice"
+    assert client_for("not-a-token", clients) is None
+    for bad in ("alice", "alice:short", "alice:token-1234567890,alice:other-token-123456"):
+        with pytest.raises(ValueError):
+            parse_clients("web-token-123456", bad)
+
+    a = assistant(plan(metrics=["trips"]), narrative="249,175 trips last month.",
+                  store=FakeStore(columns=["trips"], rows=[[249175]]))  # fmt: skip
+    a.settings = dataclasses.replace(SETTINGS, api_clients=clients)
+    monkeypatch.setattr(main, "get_assistant", lambda: a)
+    assert main.authorised("Bearer alice-token-1234567") == "alice"
+    for header in ("Bearer nope", "alice-token-1234567", ""):
+        with pytest.raises(HTTPException):
+            main.authorised(header)
+    a.ask("How many trips did we have last month?", client="alice")
+    assert a.store.audited[-1]["client"] == "alice"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import os
 from dataclasses import dataclass
 
@@ -26,6 +27,8 @@ class Settings:
     superset_user: str
     superset_password: str
     rag: bool = True  # retrieval of named values and similar examples for the planner
+    # (name, token) of every client allowed: the web interface (API_TOKEN) and API_TOKENS
+    api_clients: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -38,6 +41,7 @@ class Settings:
             model=os.environ.get("OLLAMA_MODEL", "qwen2.5:3b"),
             prompt_variant=os.environ.get("PROMPT_VARIANT", "v3_structured_examples"),
             api_token=os.environ["API_TOKEN"],
+            api_clients=parse_clients(os.environ["API_TOKEN"], os.environ.get("API_TOKENS", "")),
             max_rows=int(os.environ.get("ASSISTANT_MAX_ROWS", "5000")),
             llm_timeout_s=float(os.environ.get("LLM_TIMEOUT_S", "600")),
             llm_threads=int(os.environ.get("OLLAMA_NUM_THREAD", "0")),
@@ -49,3 +53,28 @@ class Settings:
             superset_user=os.environ.get("SUPERSET_AI_USER", "ai_builder"),
             superset_password=os.environ.get("SUPERSET_AI_PASSWORD", ""),
         )
+
+
+def parse_clients(web_token: str, extra: str) -> tuple[tuple[str, str], ...]:
+    """(name, token) of each client: "web" (the interface, API_TOKEN) and API_TOKENS, written
+    "name:token,name:token", one per person or application. A client loses its access when
+    its entry is removed; every answer records the client that asked (ops.ai_audit_log)."""
+    clients = [("web", web_token)]
+    for item in filter(None, (part.strip() for part in extra.split(","))):
+        name, sep, token = item.partition(":")
+        if not sep or not name.strip() or len(token) < 16:
+            raise ValueError(f"API_TOKENS: {name!r} must be name:token, token of 16+ characters")
+        clients.append((name.strip(), token))
+    names = [n for n, _ in clients]
+    if len(set(names)) != len(names):
+        raise ValueError("API_TOKENS: client names must be unique")
+    return tuple(clients)
+
+
+def client_for(token: str, clients: tuple[tuple[str, str], ...]) -> str | None:
+    """The name of the client holding `token`; every token is compared, in constant time."""
+    found = None
+    for name, expected in clients:
+        if hmac.compare_digest(token.encode(), expected.encode()):
+            found = name
+    return found

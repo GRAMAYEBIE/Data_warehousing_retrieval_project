@@ -74,10 +74,16 @@ def get_assistant() -> Assistant:
     return Assistant(Settings.from_env())
 
 
-def authorised(authorization: str = Header(default="")) -> None:
-    expected = f"Bearer {get_assistant().settings.api_token}"
-    if authorization != expected:
+def authorised(authorization: str = Header(default="")) -> str:
+    """The name of the client (API_TOKEN: "web"; API_TOKENS: one per person or application)."""
+    from assistant.config import client_for
+
+    scheme, _, token = authorization.partition(" ")
+    settings = get_assistant().settings
+    name = client_for(token, settings.api_clients or (("web", settings.api_token),))
+    if scheme != "Bearer" or name is None:
         raise HTTPException(status_code=401, detail="missing or invalid API token")
+    return name
 
 
 class AskBody(BaseModel):
@@ -191,8 +197,8 @@ def new_session() -> SessionCreated:
 
 
 @app.post("/sessions/{session_id}/ask", dependencies=[Depends(authorised)])
-def ask(session_id: str, body: AskBody) -> Answer:
-    return get_assistant().ask(body.question, session_id, body.prompt_variant)
+def ask(session_id: str, body: AskBody, client: str = Depends(authorised)) -> Answer:
+    return get_assistant().ask(body.question, session_id, body.prompt_variant, client=client)
 
 
 @app.post(
@@ -201,7 +207,9 @@ def ask(session_id: str, body: AskBody) -> Answer:
     response_class=StreamingResponse,
     responses={200: {"content": {"application/x-ndjson": {}}}},
 )
-def ask_stream(session_id: str, body: AskBody) -> StreamingResponse:
+def ask_stream(
+    session_id: str, body: AskBody, client: str = Depends(authorised)
+) -> StreamingResponse:
     """The same answer as /ask, with its progress as it happens, one JSON object per line:
     {"type": "step", "step": "plan", "state": "start" | "done", "ms": ...} for each step,
     {"type": "token", "text": "..."} as the model writes (the text is checked only at the
@@ -214,7 +222,7 @@ def ask_stream(session_id: str, body: AskBody) -> StreamingResponse:
     def work() -> None:
         token = telemetry.set_emitter(events.put)
         try:
-            answer = assistant.ask(body.question, session_id, body.prompt_variant)
+            answer = assistant.ask(body.question, session_id, body.prompt_variant, client=client)
             events.put({"type": "answer", "answer": answer.model_dump(mode="json")})
         except HTTPException as exc:
             events.put({"type": "error", "message": str(exc.detail)})
@@ -282,7 +290,7 @@ def draft_view(draft) -> ReportView:
     dependencies=[Depends(authorised)],
     responses={422: {"model": Rejection, "description": "Request refused, with the reasons"}},
 )
-def create_report(body: ReportBody) -> ReportView:
+def create_report(body: ReportBody, client: str = Depends(authorised)) -> ReportView:
     """Plan a report, validate every chart, run the previews and create a DRAFT dashboard."""
     from assistant import guards
     from assistant.builder import BuilderError
@@ -293,7 +301,11 @@ def create_report(body: ReportBody) -> ReportView:
     if guards.injection_detected(body.request) or guards.unsupported_reason(body.request):
         reason = guards.unsupported_reason(body.request) or "instructions to change data or rules"
         assistant.store.audit(
-            session_id="report", question=body.request, verdict="rejected", reasons=[reason]
+            session_id="report",
+            client=client,
+            question=body.request,
+            verdict="rejected",
+            reasons=[reason],
         )
         raise HTTPException(status_code=422, detail={"status": "rejected", "reasons": [reason]})
     try:
@@ -304,7 +316,11 @@ def create_report(body: ReportBody) -> ReportView:
     except (MalformedOutput, PlanRejected) as exc:
         reasons = getattr(exc, "reasons", [str(exc)])
         assistant.store.audit(
-            session_id="report", question=body.request, verdict="rejected", reasons=reasons
+            session_id="report",
+            client=client,
+            question=body.request,
+            verdict="rejected",
+            reasons=reasons,
         )
         raise HTTPException(
             status_code=422, detail={"status": "rejected", "reasons": reasons}
@@ -313,6 +329,7 @@ def create_report(body: ReportBody) -> ReportView:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     assistant.store.audit(
         session_id="report",
+        client=client,
         question=body.request,
         verdict="draft_created",
         plan=request.model_dump(mode="json"),
@@ -331,7 +348,9 @@ def get_report(report_id: str) -> ReportView:
 
 
 @app.post("/reports/{report_id}/confirm", dependencies=[Depends(authorised)])
-def confirm_report(report_id: str, body: ConfirmBody) -> ReportView:
+def confirm_report(
+    report_id: str, body: ConfirmBody, client: str = Depends(authorised)
+) -> ReportView:
     """Publication needs confirm=true; replacing an existing dashboard needs replace_existing."""
     from assistant.builder import BuilderError
 
@@ -340,7 +359,10 @@ def confirm_report(report_id: str, body: ConfirmBody) -> ReportView:
     except BuilderError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     get_assistant().store.audit(
-        session_id="report", question=f"confirm {report_id}", verdict="draft_published"
+        session_id="report",
+        client=client,
+        question=f"confirm {report_id}",
+        verdict="draft_published",
     )
     return draft_view(draft)
 
