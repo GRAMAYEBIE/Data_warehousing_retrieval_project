@@ -1289,6 +1289,31 @@ deploy anything but `main`, committed, pushed and green in CI, copies that tree 
 working copy), rebuilds and restarts the named services, and runs the assistant's
 evaluation pack when the API changed: one failing case fails the deployment.
 
+### Light mode (a 16 GB server)
+
+On 16 GB, the platform at rest is fine, but its peaks add up (a dbt build, a forecast
+training, an image build, the language model answering): on 28 November 2026 Docker
+Desktop's virtual machine stopped under that pressure. Nothing was lost (volumes intact,
+services back on their own), but every service was down until a restart. On 32 GB, with
+Docker Desktop given more memory, the peaks fit.
+
+| | Full | Light (`make light`) |
+|---|---|---|
+| Containers running | 27 | 19 |
+| Their memory | 4.6 GB | 2.4 GB |
+| Language model after 30 idle minutes (`OLLAMA_KEEP_ALIVE=30m`) | about 5 GB kept | given back |
+
+Light mode keeps what is used every day (warehouse, Airflow, Superset, the assistant,
+the web interface, MLflow, which the monthly forecast writes to, Prometheus and Grafana)
+and puts to sleep what is used now and then: the Kafka stream, logs and traces (Loki, Tempo, Alloy) and speech input. Their
+data stays in volumes; their Prometheus targets are optional, so no alert fires.
+
+```bash
+make light                  # the everyday set only
+make wake SERVICE=stream    # Kafka back in about 7 seconds (also tracing, speech)
+make full                   # everything
+```
+
 ### Several users
 
 | Who | How they get in | What they can do |
@@ -1310,8 +1335,25 @@ their datasets, not SQL Lab, the databases or the user management. Checked with 
 demonstration account: it saw the six dashboards with their data, not the `[DRAFT]` ones,
 and was refused the user API (403).
 
-Still to do: one HTTPS entry point instead of the SSH tunnel (a reverse proxy, or the
-tailnet's HTTPS on the server), which changes the server's network settings.
+**One HTTPS entry** (Tailscale Serve, valid certificates, reachable from the tailnet only):
+
+| Address | Service |
+|---|---|
+| `https://<server>.<tailnet>.ts.net` | the assistant's web interface (secure context: the microphone works from any device) |
+| `https://<server>.<tailnet>.ts.net:8443` | Superset |
+
+```bash
+tailscale serve --bg --https=443  http://127.0.0.1:8090   # undo: tailscale serve --https=443 off
+tailscale serve --bg --https=8443 http://127.0.0.1:8088
+```
+
+Every port of the platform is published on the server only (`127.0.0.1`): nothing listens
+in clear on the network. Users come in through HTTPS; administrators (Airflow, Grafana,
+MLflow, Prometheus, Kafka UI) through the SSH tunnel. Checked from a laptop on the tailnet:
+the two HTTPS addresses answer with a valid certificate, the plain ports (PostgreSQL, API,
+Superset, Airflow, MLflow, object store) refuse the connection, the tunnel still works. On
+the lab machine a PostgreSQL of its own already holds 127.0.0.1:5432, so the platform's is
+published on `POSTGRES_PORT=55432` there.
 
 ### Backups and recovery (service `backup`, profile `core`)
 

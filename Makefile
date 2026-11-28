@@ -16,7 +16,7 @@ MONTH   ?= 2025-01
 
 .PHONY: help up down ps logs ingest ingest-force zones test-ingestion lint-ingestion psql \
 	airflow-up run-month run-month-force dbt-build test-ops smoke eval backup backup-pull \
-	dev-env deploy
+	dev-env deploy light wake full
 
 help: ## List the available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -79,6 +79,28 @@ backup: ## Back up now what cannot be rebuilt, then restore it to check it (also
 
 backup-pull: ## Copy the latest backup off the server: backups/<stamp>/ on this machine
 	mkdir -p backups && $(CORE) run --rm --no-deps -T backup pack | tar -x -C backups
+
+# Light mode for a 16 GB server (and the video): only the services in use run; the others
+# sleep and wake with one command. Their data stays in volumes. MLflow stays awake: the monthly forecast records its runs there.
+ALL_PROFILES := --profile core --profile orchestration --profile bi --profile ai --profile ml \
+	--profile stream --profile observability
+AWAKE  := postgres rustfs backup statsd-exporter airflow-apiserver airflow-scheduler \
+	airflow-dag-processor redis superset api web prometheus alertmanager node-exporter \
+	cadvisor postgres-exporter redis-exporter grafana mlflow
+ASLEEP := kafka kafka-ui stream-consumer kafka-exporter tempo alloy loki speech
+WAKE_stream  := kafka stream-consumer kafka-exporter kafka-ui
+WAKE_tracing := loki tempo alloy
+WAKE_speech  := speech
+
+light: ## Light mode: what is used runs, the rest sleeps (make wake SERVICE=stream|tracing|speech)
+	$(COMPOSE) $(ALL_PROFILES) up -d --no-deps $(AWAKE)
+	$(COMPOSE) $(ALL_PROFILES) stop $(ASLEEP)
+
+wake: ## Wake a sleeping group: SERVICE=stream, tracing or speech
+	$(COMPOSE) $(ALL_PROFILES) up -d --no-deps $(WAKE_$(SERVICE))
+
+full: ## Every service of the platform running again
+	$(COMPOSE) $(ALL_PROFILES) up -d --no-deps $(AWAKE) $(ASLEEP)
 
 dev-env: ## Create .env.dev for the development copy (ports +10000, no schedule, no backup)
 	python scripts/bootstrap.py env --dev
