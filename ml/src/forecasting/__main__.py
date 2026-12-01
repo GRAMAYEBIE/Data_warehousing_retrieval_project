@@ -86,13 +86,16 @@ def memory(conn, target: str, month: str) -> float:
     return half_life
 
 
-def replay(conn, history, target: str, month: str, uri: str | None, dry_run: bool) -> None:
+def replay(
+    conn, history, target: str, month: str, uri: str | None, dry_run: bool,
+    backtests: int = pipeline.BACKTESTS,
+) -> None:  # fmt: skip
     """Forecast `month` from the months before it only, as at the time, then check it."""
     from forecasting import check, store, tracking
 
     before = (pd.Timestamp(f"{month}-01") - pd.offsets.MonthBegin(1)).strftime("%Y-%m")
     past = check.history_until(history, before)
-    result = pipeline.run(past, memory(conn, target, month))
+    result = pipeline.run(past, memory(conn, target, month), backtests)
     if result.forecast_month != month:
         raise ValueError(f"replay of {month} forecast {result.forecast_month}")
     b = result.backtests
@@ -155,6 +158,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="forecasting", description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="score only, write nothing")
     parser.add_argument(
+        "--backtests",
+        type=int,
+        default=pipeline.BACKTESTS,
+        help="months scored to choose the champion (with --replay --dry-run to try another)",
+    )
+    parser.add_argument(
         "--target", choices=[*data.TARGETS, "all"], default="all", help="what to forecast"
     )
     parser.add_argument(
@@ -195,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if args.replay:
                 for month in args.replay:
-                    replay(conn, history, target, month, uri, args.dry_run)
+                    replay(conn, history, target, month, uri, args.dry_run, args.backtests)
                 continue
             # 1. The forecast of a month now recorded is checked before it is replaced.
             check_published(conn, history, target, uri, args.dry_run)

@@ -48,9 +48,11 @@ from forecasting.model import (
 )
 
 MIN_MONTHS = 6
-BACKTESTS = 3
+# Six months scored to choose the champion: replayed over April 2025 to September 2026,
+# never worse than three on any month, better on four (11.6 % against 12.2 %).
+BACKTESTS = 6
 # The two baselines need no training: their intervals are calibrated on the errors of up
-# to six past months (more real gaps than the three model backtests give).
+# to six past months, as many as the model's backtests.
 CALIBRATION_MONTHS = 6
 METHODS = ("baseline", "adjusted", "model")  # the incumbent first
 METHOD_NAMES = {
@@ -205,10 +207,12 @@ def choose(scores: pd.DataFrame) -> tuple[str, str]:
     return "baseline", f"baseline kept in service: {detail}"
 
 
-def run(history: History, half_life: float = HALF_LIFE) -> Result:
+def run(history: History, half_life: float = HALF_LIFE, backtests: int = BACKTESTS) -> Result:
     """`half_life`: memory of LightGBM's training weights (shorter after a drift)."""
     starts = origins(history)
-    tested = list(range(2, len(starts)))[-BACKTESTS:]  # at least two months to train on
+    # `backtests`: months scored to choose the champion (another count can be tried with
+    # --dry-run --backtests N). At least two months to train on.
+    tested = list(range(2, len(starts)))[-backtests:]
     if not tested:
         raise ValueError("at least four months of history are needed to backtest a forecast")
     runs = [backtest(history, starts[i], starts[:i], half_life) for i in tested]

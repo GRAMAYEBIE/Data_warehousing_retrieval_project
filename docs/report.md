@@ -436,7 +436,7 @@ always labelled as estimates. Three methods compete every month:
   quantile models for the 80 % range, on calendar, profile, trend, last-year and
   last-month-error features.
 
-They are scored on rolling backtests (each of the last three months forecast from the weeks
+They are scored on rolling backtests (each of the last six months forecast from the weeks
 before it, never a random split) by the weighted absolute percentage error (WMAPE) per
 borough and day, also per demand level so that busy Manhattan cannot hide the rest. A
 challenger replaces the baseline only if it wins most months, on average and on the
@@ -458,19 +458,18 @@ trend and last year's same month each helped (12.6 % and 12.5 %), hence the adju
 **Results.** Each of the 18 months from April 2025 was replayed with the new code: forecast
 again from the months before it only, then checked (Figure 5).
 
-| Error per borough and day | Seasonal baseline alone | Champion chosen each month |
-|---|---|---|
-| 18 months, April 2025 to September 2026 | 12.4 % | 12.2 % |
-| Last six months, April to September 2026 | 11.4 % | **9.2 %** |
-| Summer 2026, July to September | 15.1 % | **10.1 %** |
+| Borough-day error | Baseline alone | Champion, 3 backtests | Champion, 6 backtests |
+|---|---|---|---|
+| All 18 months | 12.4 % | 12.2 % | **11.6 %** |
+| April to September 2026 | 11.4 % | 9.2 % | **9.0 %** |
 
-The baseline was kept 10 times, the adjusted baseline chosen twice and LightGBM 6 times,
-all since March 2026, once a full year of history gave it last year's same month. Five of
-the first ten months drifted, on seasonal turns that four weeks of history cannot show;
-none has since February 2026. The choice has a cost: in August 2025 and February 2026 the
-adjusted baseline, better on its backtests, did worse on the month (16.7 % and 15.4 %
-against 13.4 % and 10.8 %). Revenue tells the same story: 13.6 % to 11.2 % over the last
-six months, no drift since February 2026. LightGBM made the October 2026 forecast.
+On three backtest months, the baseline was kept 10 times, the adjusted baseline twice and
+LightGBM 6 times, from March 2026 (a full year gave it last year's same month). Five of the first ten months drifted, on seasonal turns that four weeks
+of history cannot show; none has since February 2026. In four months a challenger, better
+on its three backtests, did worse (August 2025: 16.7 % against 13.4 %). Six backtest months,
+in service since December 2026, keep the baseline until LightGBM has won over half a year
+(June 2026): never worse, better on those four months (measured after the fact). Revenue:
+13.6 % to 11.2 % over the last six months.
 
 <figure class="compact"><img class="shot" src="figures/forecast_against_actual.png" alt="Forecast against actual, January to September 2026"><figcaption>Figure 5. Forecast against actual on the Forecast page: January 2026 (live check) drifted; every month since, replayed with the new code, came in as expected.</figcaption></figure>
 

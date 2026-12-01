@@ -104,6 +104,7 @@ def result(history):
 
 
 def test_a_run_backtests_three_months_and_forecasts_the_next(result):
+    # Six months of history leave three months to backtest (up to BACKTESTS are scored).
     assert sorted(set(result.backtests.month)) == ["2025-03", "2025-04", "2025-05"]
     assert set(result.backtests.method) == {"model", "baseline", "adjusted"}
     assert result.validated_month == "2025-05" and result.forecast_month == "2025-06"

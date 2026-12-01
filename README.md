@@ -931,6 +931,9 @@ docker compose --profile core --profile ml up -d mlflow             # http://loc
 docker compose --profile core --profile ml run --rm --no-deps forecast
 # replay recorded months as if forecast at the time, then check them against what happened
 docker compose --profile core --profile ml run --rm --no-deps forecast --replay 2025-04 2025-05
+# try another choice rule without writing anything, e.g. the champion chosen on 3 backtest months
+docker compose --profile core --profile ml run --rm --no-deps forecast --target trips \
+  --dry-run --backtests 3 --replay 2025-04 2025-05
 ```
 
 On an existing warehouse, `infra/postgres/init/08_ml.sql` is applied once by hand (it runs
@@ -956,8 +959,9 @@ forecast predicts recorded trips, not need.
 The 80 % range of a baseline comes from its real errors over the six previous months, by
 level of the forecast.
 
-**Rolling backtests, never a random split**: each of the last three months is forecast from
-the weeks before it, the model trained on the earlier months only. A challenger replaces
+**Rolling backtests, never a random split**: each of the last six months (three until
+November 2026, see the replay below) is forecast from the weeks before it, the model trained
+on the earlier months only. A challenger replaces
 the seasonal baseline only if it wins most months, has the better mean error and is not
 worse on the busiest zones (92 % of trips); among those that qualify, the lowest mean error
 wins. Error is WMAPE (defined with zero hours, weighted by trips),
@@ -1031,20 +1035,32 @@ docker compose --profile core --profile ml run --rm --no-deps forecast --compare
 **Replay of 18 months with the three methods** (`--replay 2025-04 … 2026-09`: each month
 forecast again from the months before it only, then checked; error per borough and day):
 
-| Period | Seasonal baseline alone | Champion chosen each month |
-|---|---|---|
-| April 2025 to September 2026 (18 months) | 12.4 % | 12.2 % |
-| April to September 2026 | 11.4 % | **9.2 %** |
-| July to September 2026 | 15.1 % | **10.1 %** |
+| Period | Seasonal baseline alone | Champion chosen on 3 backtest months | Champion chosen on 6 (in service) |
+|---|---|---|---|
+| April 2025 to September 2026 (18 months) | 12.4 % | 12.2 % | **11.6 %** |
+| April to September 2026 | 11.4 % | 9.2 % | **9.0 %** |
+| July to September 2026 | 15.1 % | **10.1 %** | **10.1 %** |
 
-Champions: the baseline 10 times, the adjusted baseline twice, LightGBM 6 times (from
-March 2026, once a full year of history gives it last year's same month). Five of the
-first ten months drifted; none since February 2026. The choice has a cost: the adjusted
-baseline, better on its backtests, did worse in August 2025 (16.7 % against 13.4 %) and
-February 2026 (15.4 % against 10.8 %). Revenue, replayed the same way: 13.6 % with the
-baseline alone against 11.2 % with the champion over April to September 2026, no drift
-since February 2026. The October 2026 forecast is LightGBM's (backtests: 22.1 % per zone
-and hour against 26.6 % for the baseline).
+Chosen on three backtest months: the baseline 10 times, the adjusted baseline twice,
+LightGBM 6 times (from March 2026, once a full year of history gives it last year's same
+month). Five of the first ten months drifted; none since February 2026. That choice had a
+cost: the adjusted baseline, better on its three backtests, did worse in August 2025
+(16.7 % against 13.4 %) and February 2026 (15.4 % against 10.8 %); LightGBM, chosen in March
+and April 2026, did worse than the baseline too (10.1 % against 9.8 %, 8.1 % against 7.0 %).
+
+**Six backtest months since December 2026.** The same 18 months replayed with the champion
+chosen on six backtest months (`--dry-run --backtests 6`, nothing written): the baseline
+is kept until LightGBM has won over half a year, from June 2026. It is never worse than the
+three-month rule on any month, better on those four, and one drift fewer (August 2025).
+The gain was measured after the fact on the months that suggested it, so it is modest
+evidence; it costs nothing but time (the monthly job trains seven models per target instead
+of four, about an hour; its Airflow limit is two hours). The replays stored in the `ml`
+schema and shown on the Forecast page are those of the three-month rule.
+
+Revenue, replayed with the three-month rule: 13.6 % with the baseline alone against 11.2 %
+with the champion over April to September 2026, no drift since February 2026. The October
+2026 forecast is LightGBM's (backtests: 22.1 % per zone and hour against 26.6 % for the
+baseline).
 
 A forecast month with no recorded trip is not checked (`check.NotRecorded`): during the
 calendar gap below, February 2026 had been checked against an empty month (error NaN,

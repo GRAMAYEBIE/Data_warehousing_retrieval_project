@@ -4,7 +4,7 @@ Scheduled on the asset `analytics_published`: each time a month is published (mo
 batch or stream), this DAG
 1. checks the published forecast of that month against what was recorded (error, bias,
    80 % coverage, drift against what the backtests promised), before it is replaced;
-2. backtests the seasonal baseline and the LightGBM challenger on the last three months,
+2. backtests the seasonal baseline and the LightGBM challenger on the last six months,
    keeps the champion, records the run in MLflow and publishes the forecast of the next
    month to the ml schema.
 The loop then repeats with every new month. Can also be triggered by hand.
@@ -52,5 +52,6 @@ with DAG(
         bash_command="/opt/forecast_venv/bin/python -m forecasting",
         env=FORECAST_ENV,
         append_env=True,
-        execution_timeout=timedelta(minutes=45),
+        # Two targets, six backtest months each: about an hour on 22 months of history.
+        execution_timeout=timedelta(hours=2),
     )
