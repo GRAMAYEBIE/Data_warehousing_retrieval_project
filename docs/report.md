@@ -326,7 +326,8 @@ removed), validates it against the catalogue and policy, and gives the model one
 repair a rejected plan; an approved template runs as `ai_reader` (read-only, 10-second
 limit, row limit, allow-listed tables, SQL parsed by SQLGlot); the model explains the result
 only; finally code checks every number of its text against the result, and also that a
-figure is not given to the wrong zone, hour or month. Any failure replaces the text with a
+figure is not given to the wrong zone, hour or month, nor a recorded figure written as a
+forecast. Any failure replaces the text with a
 factual summary written by code.
 
 Sessions keep active filters, visible to the user, with a reset button; follow-ups change

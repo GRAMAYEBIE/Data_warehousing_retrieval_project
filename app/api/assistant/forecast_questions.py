@@ -43,6 +43,9 @@ OTHER_MEASURES = re.compile(
     r"\b(fares?|tips?|tip rate|distance|duration|miles?|co2|emissions?|congestion|"
     r"airport fees?|quality|valid trips?|passengers?|speed)\b"
 )
+# A month not recorded yet: the forecast, even with no measure named ("next month?"),
+# unlike "how does the forecast work?" (a conversation).
+NEXT_MONTH_WORDS = re.compile(r"\b(next|upcoming|coming)\s+month\b")
 QUIET = re.compile(r"\b(quiet\w*|least|lowest|fewest|slowest|bottom)\b")
 WEEKEND = re.compile(r"\b(weekends?|saturdays?|sundays?|holidays?)\b")
 WEEKDAY = re.compile(r"\b(weekdays?|working days?|business days?|week days?)\b")
@@ -205,8 +208,17 @@ def wants_forecast(question: str, catalog: Catalog) -> bool:
         return named.start_month > catalog.months[-1]
     if not FORECAST_WORDS.search(text):
         return False
+    if NEXT_MONTH_WORDS.search(text):
+        return True  # "next month on forecast": the measure comes from the conversation
     return bool(re.search(METRIC_WORDS, text) or TRIP_WORDS.search(text)
                 or REVENUE_WORDS.search(text) or link_values(question, catalog))  # fmt: skip
+
+
+def names_measure(question: str) -> bool:
+    """The question names trips, revenue or another measure itself."""
+    text = question.lower()
+    return bool(re.search(METRIC_WORDS, text) or TRIP_WORDS.search(text)
+                or REVENUE_WORDS.search(text))  # fmt: skip
 
 
 def is_follow_up(question: str) -> bool:

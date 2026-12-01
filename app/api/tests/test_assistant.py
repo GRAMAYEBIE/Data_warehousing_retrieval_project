@@ -774,6 +774,34 @@ def test_forecast_questions_are_told_apart_from_questions_on_recorded_months():
     assert not wants_forecast("How many trips last month?", CATALOG)
     assert not wants_forecast("Which zones had more trips than expected last month?", CATALOG)
     assert not wants_forecast("How does the forecast work?", CATALOG)  # a conversation
+    # "next month" alone is the forecast: the measure comes from the conversation.
+    assert wants_forecast("next month on prevision", CATALOG)
+    assert wants_forecast("And the coming month?", CATALOG)
+
+
+def test_next_month_without_a_measure_forecasts_the_measure_of_the_conversation():
+    store = ForecastStore()
+    a = assistant(store=store)
+    session = a.session("s-revenue")
+    session.last_plan = plan(metrics=["total_revenue"])  # "total revenue for August 2026"
+    a.ask("next month on prevision", "s-revenue")
+    assert a.llm.calls == 0  # the published forecast, read by code, not a plan of August
+    assert any("current_revenue_run" in sql for sql, _ in store.calls)  # revenue, as before
+    fresh = assistant(store=ForecastStore()).ask("next month?")
+    assert fresh.status == "answered" and fresh.provenance.metrics[0].name == "trips"
+
+
+def test_recorded_figures_written_as_a_forecast_are_replaced():
+    wrong = [
+        "Total revenue for August 2026 is projected at $90,440,056 USD.",
+        "Trips are expected to stay high in Manhattan.",
+        "Revenue will remain stable next month.",
+        "The forecast for August shows 3.6 million trips.",
+    ]
+    for text in wrong:
+        assert guards.forecast_language(text), text
+    right = "The total revenue for August 2026 was $90,440,056 USD, as recorded."
+    assert guards.forecast_language(right) is None
 
 
 def test_the_scope_of_a_forecast_question_is_read_by_code():

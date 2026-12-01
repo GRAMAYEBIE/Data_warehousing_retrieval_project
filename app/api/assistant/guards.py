@@ -240,6 +240,22 @@ def misread_rates(narrative: str, metrics: list[str]) -> list[str]:
     return [f"{rates[0]} is {AMOUNT_RATIOS[rates[0]]}, written as {found.group(0)!r}"]
 
 
+# Recorded figures written as a forecast: "Total revenue for August 2026 is projected at ..."
+# (observed with qwen2.5:7b after "next month on prevision", number check passed).
+FORECAST_LANGUAGE = re.compile(
+    r"\b(?:projected|projections?|forecast\w*|predict\w*|anticipated|(?:is|are)\s+expected"
+    r"|expected\s+to|will\s+(?:be|reach|total|see|remain|rise|fall|grow|increase|decrease))\b",
+    re.I,
+)
+
+
+def forecast_language(narrative: str) -> str | None:
+    """Words of a forecast in the narrative of recorded data: the reader would take a measured
+    figure for an estimate. Returns the words found, None when the text reads as recorded."""
+    found = FORECAST_LANGUAGE.search(narrative)
+    return found.group(0) if found else None
+
+
 UNIT_AFTER = re.compile(r"^\s*(?:(trips?|rides?)\b|(%|percent)|(usd|dollars?)\b)", re.I)
 
 

@@ -621,6 +621,12 @@ class Assistant:
         ask = (
             fq.follow_up(question, session.last_forecast, cat) if follow else fq.read(question, cat)
         )
+        if fresh and not fq.names_measure(question):
+            # "next month on forecast" after a revenue answer: the forecast of revenue.
+            previous = session.last_forecast.target if session.last_forecast else None
+            if session.last_plan and "total_revenue" in session.last_plan.metrics:
+                previous = "revenue"
+            ask.target = previous or ask.target
         named = named_period(question)
         try:
             run = fq.run_of(self.store, ask.target)
@@ -897,6 +903,15 @@ class Assistant:
                 fallback,
                 "replaced",
                 f"narrative replaced, definition misread: {'; '.join(misread)}. "
+                f"Model text: {text[:400]}",
+            )
+        # ... or recorded data written as a forecast ("is projected at").
+        foretold = guards.forecast_language(text)
+        if foretold:
+            return (
+                fallback,
+                "replaced",
+                f"narrative replaced, recorded data written as a forecast ({foretold!r}). "
                 f"Model text: {text[:400]}",
             )
         return text, "passed", None

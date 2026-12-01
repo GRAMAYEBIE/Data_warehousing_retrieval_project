@@ -1510,8 +1510,10 @@ dashboard and explain the approval step · show a limitation the platform honest
 - Year-over-year comparisons cover the months from December 2025 on (22 months loaded).
 - MetricFlow is not connected directly to Superset (governed fallback and consistency test).
 - The LLM can misinterpret a question: validation, provenance and human review are required.
-  The number check verifies each figure and its unit, its zone, hour and month, not the
-  reasoning around it.
+  The number check verifies each figure and its unit, its zone, hour and month, and that a
+  recorded figure is not written as a forecast ("is projected at"), not the reasoning around
+  it. A question about next month goes to the published forecast, even when it names no
+  measure (the measure of the conversation is kept). Questions are expected in English.
 - The forecast predicts recorded trips, not need. It has no weather or event data, so it
   still lags a sudden change; last year's same month only exists from December 2025 on.
 - The shift planner describes a zone's opportunity, shared by every taxi working it: the
