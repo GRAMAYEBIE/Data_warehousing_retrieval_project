@@ -1381,6 +1381,12 @@ everything, writes nothing but its own log):
 4. one row in `ops.backup_runs`; alerts `BackupMissing` (no checked copy for 36 h) and
    `BackupFailed`.
 
+The service checks every 5 minutes whether a copy is due: at `BACKUP_HOUR` when the last
+one is older than 20 hours, and **at once when it is older than 26 hours**. Observed (30
+November and 1 December): sleeping until the next 02:30 in one go missed two nights when
+the server restarted at the wrong moment; `BackupMissing` raised it, and a missed night is
+now caught up as soon as the server is back (checked: the copy was made at restart).
+
 ```bash
 make backup        # back up and check now
 make backup-pull   # the latest copy, off the server: backups/<stamp>/ (ignored by git)

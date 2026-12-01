@@ -1,6 +1,8 @@
 """Unit tests of the retention rule (python3 -m pytest, or python3 test_backup.py)."""
 
-from backup import to_keep
+import datetime as dt
+
+from backup import due, to_keep
 
 
 def stamp(day: str) -> str:
@@ -26,6 +28,15 @@ def test_the_latest_copy_of_each_of_six_months_is_kept():
 def test_few_copies_are_all_kept():
     days = [stamp("20261127"), stamp("20261128")]
     assert to_keep(days) == set(days)
+
+
+def test_a_missed_night_is_caught_up_and_a_normal_day_waits_for_its_hour():
+    at = dt.datetime(2026, 12, 1, 11, 0, tzinfo=dt.UTC)
+    assert due(at, 2, 33.0)  # two nights missed (the server restarted): at once
+    assert not due(at, 2, 9.0)  # done this night: wait
+    assert due(at.replace(hour=2), 2, 23.9)  # the usual hour, yesterday's copy: now
+    assert not due(at.replace(hour=2), 2, 0.5)  # already done this hour
+    assert due(at, 2, None)  # never backed up: at once
 
 
 if __name__ == "__main__":

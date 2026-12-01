@@ -262,22 +262,49 @@ def run() -> int:
         return 1
 
 
+def hours_since_last_ok() -> float | None:
+    rows = psql(
+        WAREHOUSE,
+        "SELECT extract(epoch FROM now() - max(finished_at)) / 3600 FROM ops.backup_runs "
+        "WHERE status = 'ok' AND verified",
+    )
+    value = rows[0][0] if rows and rows[0] else ""
+    return float(value) if value else None
+
+
+def due(now: dt.datetime, hour: int, since_last: float | None) -> bool:
+    """A backup is due at BACKUP_HOUR when the last one is older than 20 hours, and at once
+    when it is older than 26 hours (a night missed: the machine was off or restarting)."""
+    if since_last is None:
+        return True
+    return since_last > 26 or (now.hour == hour and since_last > 20)
+
+
 def loop() -> None:
-    """Runs every day at BACKUP_HOUR (UTC); BACKUP_HOUR=off (development copy): never."""
+    """Checks every 5 minutes whether a backup is due (BACKUP_HOUR, UTC); BACKUP_HOUR=off
+    (development copy): never. Observed: sleeping until the next 02:30 in one go missed two
+    nights when the server restarted at the wrong moment; a missed night is now caught up as
+    soon as the server is back."""
     setting = os.environ.get("BACKUP_HOUR", "2")
     if setting == "off":
         print("nightly backups are off in this environment", flush=True)
         while True:
             time.sleep(86400)
     hour = int(setting)
+    print(
+        f"backups every day at {hour:02d}:30 UTC, missed nights caught up", flush=True
+    )
     while True:
-        now = dt.datetime.now(dt.UTC)
-        nxt = now.replace(hour=hour, minute=30, second=0, microsecond=0)
-        if nxt <= now:
-            nxt += dt.timedelta(days=1)
-        print(f"next backup at {nxt:%Y-%m-%d %H:%M} UTC", flush=True)
-        time.sleep((nxt - now).total_seconds())
-        run()
+        try:
+            if due(dt.datetime.now(dt.UTC), hour, hours_since_last_ok()):
+                run()
+        except Exception as exc:  # noqa: BLE001 - the database may be restarting: next check
+            print(
+                f"backup check failed, retried in 5 minutes: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+        time.sleep(300)
 
 
 def pack() -> int:
